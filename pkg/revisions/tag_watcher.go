@@ -149,7 +149,7 @@ func (p *tagWatcher) IsMine(obj metav1.ObjectMeta) bool {
 	var weAreDefaultRevision bool
 	currentDefaultRevision := p.vWebhooks.Get(defaultRevisionValidatingWebhookName, "")
 	if currentDefaultRevision != nil {
-		weAreDefaultRevision = currentDefaultRevision.Labels[label.IoIstioRev.Name] == p.revision
+		weAreDefaultRevision = myTags.Contains(currentDefaultRevision.Labels[label.IoIstioRev.Name])
 	}
 	return myTags.Contains(selectedTag) ||
 		selectedTag == "" && (myTags.Contains("default") ||

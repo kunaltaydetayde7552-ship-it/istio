@@ -89,6 +89,38 @@ func TestTagWatcher(t *testing.T) {
 	assert.Equal(t, tw.GetMyTags(), sets.New("revision", "tag-mwc-foo", "tag-svc-foo", "shared-tag"))
 }
 
+func TestTagWatcherIsMineWithTaggedDefaultRevision(t *testing.T) {
+	c := kube.NewFakeClient()
+	tw := NewTagWatcher(c, "istio-1321", "istio-system").(*tagWatcher)
+	whs := clienttest.Wrap(t, tw.webhooks)
+	vwhs := clienttest.Wrap(t, tw.vWebhooks)
+	nss := clienttest.Wrap(t, tw.namespaces)
+	stop := test.NewStop(t)
+	c.RunAndWait(stop)
+	go tw.Run(stop)
+	kube.WaitForCacheSync("test", stop, tw.HasSynced)
+
+	whs.Create(makeRevision("istio-1321"))
+	whs.Create(makeTag("istio-1321", "custom-stable"))
+	vwhs.Create(&admissionregistrationv1.ValidatingWebhookConfiguration{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: defaultRevisionValidatingWebhookName,
+			Labels: map[string]string{label.IoIstioRev.Name: "custom-stable"},
+		},
+	})
+	nss.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "app"}})
+
+	// Wait for the informer-backed clients to observe the objects before checking ownership.
+	assert.EventuallyEqual(t, func() bool {
+		return tw.vWebhooks.Get(defaultRevisionValidatingWebhookName, "") != nil &&
+			tw.namespaces.Get("app", "") != nil && tw.GetMyTags().Contains("custom-stable")
+	}, true)
+
+	if !tw.IsMine(metav1.ObjectMeta{Namespace: "app"}) {
+		t.Fatal("expected a revision tagged custom-stable to own an unlabeled object when custom-stable is the default revision")
+	}
+}
+
 func makeTag(revision string, tg string) *admissionregistrationv1.MutatingWebhookConfiguration {
 	return &admissionregistrationv1.MutatingWebhookConfiguration{
 		TypeMeta: metav1.TypeMeta{},
